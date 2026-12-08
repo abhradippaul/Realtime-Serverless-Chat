@@ -1,0 +1,36 @@
+{
+    "name": "Backend",
+    "version": "1.0.0",
+    "description": "",
+    "main": "index.js",
+    "scripts": {
+        "dev": "tsx watch src/index.ts",
+        "start": "node dist/index.js",
+        "typecheck": "tsc --noEmit",
+        "build": "rm -rf dist && esbuild src/index.ts --bundle --platform=node --target=node24 --format=esm --minify --outfile=dist/index.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\" && zip -j -q dist/lambda.zip dist/index.mjs"
+    },
+    "keywords": [],
+    "author": "Abhradip Paul",
+    "license": "ISC",
+    "devEngines": {
+        "packageManager": {
+            "name": "pnpm",
+            "version": "^12.25.1",
+            "onFail": "download"
+        }
+    },
+    "type": "module",
+    "devDependencies": {
+        "@types/aws-lambda": "^8.10.148",
+        "@types/node": "^26.6.10",
+        "esbuild": "^0.28.2",
+        "tsx": "^4.23.15",
+        "typescript": "^7.0.2"
+    },
+    "dependencies": {
+        "@aws-sdk/client-apigatewaymanagementapi": "^3.1185.0",
+        "@aws-sdk/client-dynamodb": "^3.1185.0",
+        "@aws-sdk/lib-dynamodb": "^3.1185.0",
+        "dotenv": "^18.0.10"
+    }
+}
