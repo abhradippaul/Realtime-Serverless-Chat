@@ -37,3 +37,27 @@ variable "s3_bucket_for_frontend_storage" {
   type        = string
   description = "S3 bucket for frontend storage"
 }
+
+variable "lambda_runtime" {
+  description = "Lambda function runtime"
+  type        = string
+  default     = "nodejs24.x"
+}
+
+variable "lambda_architectures" {
+  description = "Instruction set architecture for the Lambda function"
+  type        = list(string)
+  default     = ["arm64"]
+}
+
+variable "lambda_memory_size" {
+  description = "Amount of memory in MB for the Lambda function"
+  type        = number
+  default     = 128
+}
+
+variable "lambda_timeout" {
+  description = "Lambda function timeout in seconds"
+  type        = number
+  default     = 10
+}

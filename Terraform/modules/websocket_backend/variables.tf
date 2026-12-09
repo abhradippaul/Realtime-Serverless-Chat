@@ -15,16 +15,44 @@ variable "lambda_zip_path" {
   default     = ""
 }
 
-variable "history_limit" {
-  description = "Maximum number of recent messages returned on snapshot"
-  type        = number
-  default     = 300
+variable "connections_table_name" {
+  description = "DynamoDB table name for active WebSocket connections"
+  type        = string
+}
+
+variable "connections_table_arn" {
+  description = "DynamoDB table ARN for active WebSocket connections"
+  type        = string
 }
 
 variable "message_limit" {
   description = "Maximum allowed message length in characters"
   type        = number
   default     = 1000
+}
+
+variable "runtime" {
+  description = "Lambda function runtime"
+  type        = string
+  default     = "nodejs22.x"
+}
+
+variable "architectures" {
+  description = "Instruction set architecture for the Lambda function"
+  type        = list(string)
+  default     = ["arm64"]
+}
+
+variable "memory_size" {
+  description = "Amount of memory in MB for the Lambda function"
+  type        = number
+  default     = 256
+}
+
+variable "timeout" {
+  description = "Lambda function timeout in seconds"
+  type        = number
+  default     = 10
 }
 
 variable "tags" {

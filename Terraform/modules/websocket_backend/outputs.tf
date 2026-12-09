@@ -1,14 +1,9 @@
-output "websocket_endpoint" {
-  description = "WebSocket API Gateway endpoint URL"
-  value       = "${aws_apigatewayv2_api.websocket.api_endpoint}/${aws_apigatewayv2_stage.websocket.name}"
+output "lambda_function_name" {
+  description = "WebSocket Lambda function name"
+  value       = aws_lambda_function.websocket.function_name
 }
 
-output "connections_table_name" {
-  description = "DynamoDB table storing active WebSocket connections"
-  value       = aws_dynamodb_table.connections.name
-}
-
-output "messages_table_name" {
-  description = "DynamoDB table storing chat messages"
-  value       = aws_dynamodb_table.messages.name
+output "lambda_invoke_arn" {
+  description = "WebSocket Lambda invoke ARN"
+  value       = aws_lambda_function.websocket.invoke_arn
 }

@@ -1,12 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { ApiGatewayManagementApiClient, GoneException, PostToConnectionCommand } from '@aws-sdk/client-apigatewaymanagementapi'
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
-import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand } from '@aws-sdk/lib-dynamodb'
+import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb'
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from 'aws-lambda'
 
 const CONNECTIONS_TABLE = process.env.CONNECTIONS_TABLE ?? 'realtime-serverless-chat-dev-connections'
-const MESSAGES_TABLE = process.env.MESSAGES_TABLE ?? 'realtime-serverless-chat-dev-messages'
-const HISTORY_LIMIT = Number(process.env.HISTORY_LIMIT ?? 300)
 const MESSAGE_LIMIT = Number(process.env.MESSAGE_LIMIT ?? 1000)
 
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
@@ -81,27 +79,12 @@ export async function handler(event: WebSocketEvent): Promise<APIGatewayProxyRes
   if (!current) return { statusCode: 404, body: 'Connection not found' }
 
   if (routeKey === 'getSnapshot') {
-    const [connections, msgRes] = await Promise.all([
-      getConnections(),
-      db.send(new QueryCommand({
-        TableName: MESSAGES_TABLE,
-        KeyConditionExpression: 'room = :room',
-        ExpressionAttributeValues: { ':room': 'global' },
-        ScanIndexForward: false,
-        Limit: HISTORY_LIMIT,
-      })),
-    ])
-
-    const allMessages = ((msgRes.Items as Message[] | undefined) ?? []).reverse()
-    const visible = allMessages.filter(
-      (m) => !m.recipient || m.recipient.id === current.guestId || m.sender.id === current.guestId,
-    )
-
+    const connections = await getConnections()
     await send(endpoint, connectionId, {
       type: 'snapshot',
       guest: { id: current.guestId, name: current.guestName },
       online: onlineGuests(connections),
-      messages: visible,
+      messages: [],
     })
     return { statusCode: 200, body: 'OK' }
   }
@@ -136,11 +119,6 @@ export async function handler(event: WebSocketEvent): Promise<APIGatewayProxyRes
       text,
       sentAt: new Date().toISOString(),
     }
-
-    await db.send(new PutCommand({
-      TableName: MESSAGES_TABLE,
-      Item: { ...message, room: 'global', sentAtId: `${message.sentAt}#${message.id}`, ttl: ttl(604800) },
-    }))
 
     const targets = recipientId
       ? [...new Set([...recipientConns, ...connections.filter((c) => c.guestId === current.guestId)].map((c) => c.connectionId))]
