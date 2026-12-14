@@ -61,3 +61,21 @@ variable "lambda_timeout" {
   type        = number
   default     = 10
 }
+
+variable "worker_lambda_runtime" {
+  description = "Python worker Lambda function runtime"
+  type        = string
+  default     = "python3.13"
+}
+
+variable "worker_lambda_memory_size" {
+  description = "Amount of memory in MB for the Python worker Lambda function"
+  type        = number
+  default     = 128
+}
+
+variable "worker_lambda_timeout" {
+  description = "Python worker Lambda function timeout in seconds"
+  type        = number
+  default     = 30
+}

@@ -28,7 +28,7 @@ resource "terraform_data" "frontend_package" {
   triggers_replace = [
     aws_s3_bucket.this.id,
     local.frontend_hash,
-    var.api_url
+    var.websocket_url
   ]
 
   depends_on = [aws_s3_bucket.this]
@@ -39,9 +39,9 @@ resource "terraform_data" "frontend_package" {
       set -e
       PROFILE_FLAG="${var.aws_profile != "" ? "--profile ${var.aws_profile}" : ""}"
       REGION_FLAG="--region ${data.aws_region.current.region}"
-      export VITE_API_BASE_URL="${var.api_url}"
+      export VITE_WEBSOCKET_URL="${var.websocket_url}"
 
-      echo "==> Building Frontend application (VITE_API_BASE_URL=$VITE_API_BASE_URL)..."
+      echo "==> Building Frontend application (VITE_WEBSOCKET_URL=$VITE_WEBSOCKET_URL)..."
       if command -v pnpm >/dev/null 2>&1; then
         pnpm install
         pnpm build

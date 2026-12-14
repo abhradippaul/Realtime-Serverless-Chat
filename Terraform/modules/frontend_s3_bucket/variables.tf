@@ -14,9 +14,9 @@ variable "aws_profile" {
   description = "The AWS CLI profile to use."
 }
 
-variable "api_url" {
+variable "websocket_url" {
   type        = string
-  description = "Base URL of the backend API Gateway endpoint."
+  description = "WebSocket URL of the backend API Gateway endpoint."
   default     = ""
 }
 

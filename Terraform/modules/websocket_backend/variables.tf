@@ -25,6 +25,30 @@ variable "connections_table_arn" {
   type        = string
 }
 
+variable "messages_table_name" {
+  description = "DynamoDB table name for persisted chat messages"
+  type        = string
+  default     = ""
+}
+
+variable "messages_table_arn" {
+  description = "DynamoDB table ARN for persisted chat messages"
+  type        = string
+  default     = ""
+}
+
+variable "delivered_messages_queue_url" {
+  description = "SQS queue URL for messages delivered over WebSocket"
+  type        = string
+  default     = ""
+}
+
+variable "delivered_messages_queue_arn" {
+  description = "SQS queue ARN for messages delivered over WebSocket"
+  type        = string
+  default     = ""
+}
+
 variable "message_limit" {
   description = "Maximum allowed message length in characters"
   type        = number

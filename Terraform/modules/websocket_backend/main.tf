@@ -60,6 +60,37 @@ data "aws_iam_policy_document" "lambda_ws_policy" {
       "arn:aws:execute-api:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:*/*/@connections/*",
     ]
   }
+
+  dynamic "statement" {
+    for_each = var.messages_table_arn != "" ? [var.messages_table_arn] : []
+    content {
+      effect = "Allow"
+
+      actions = [
+        "dynamodb:Query",
+      ]
+
+      resources = [
+        statement.value,
+        "${statement.value}/index/*",
+      ]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.delivered_messages_queue_arn != "" ? [var.delivered_messages_queue_arn] : []
+    content {
+      effect = "Allow"
+
+      actions = [
+        "sqs:SendMessage",
+      ]
+
+      resources = [
+        statement.value,
+      ]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "lambda_ws_policy" {
@@ -82,8 +113,10 @@ resource "aws_lambda_function" "websocket" {
 
   environment {
     variables = {
-      CONNECTIONS_TABLE = var.connections_table_name
-      MESSAGE_LIMIT     = tostring(var.message_limit)
+      CONNECTIONS_TABLE            = var.connections_table_name
+      MESSAGES_TABLE               = var.messages_table_name
+      MESSAGE_LIMIT                = tostring(var.message_limit)
+      DELIVERED_MESSAGES_QUEUE_URL = var.delivered_messages_queue_url
     }
   }
 

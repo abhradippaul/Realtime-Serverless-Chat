@@ -1,8 +1,26 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { HISTORY_LIMIT } from './chatProtocol'
-import type { ChatEvent, Guest, Message } from './chatProtocol'
+import type { ChatEvent, Guest, Message, MessageStatus } from './chatProtocol'
 
-const chatApiUrl = (import.meta.env.VITE_CHAT_API_URL?.trim() || '/api/chat').replace(/\/+$/, '')
+const websocketUrl = (import.meta.env.VITE_WEBSOCKET_URL?.trim() || '').replace(/\/+$/, '')
+const GUEST_ID_STORAGE_KEY = 'guest-chat-id'
+const STATUS_RANK: Record<MessageStatus, number> = { sent: 0, delivered: 1, seen: 2 }
+
+function createGuestId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function loadOrCreateGuestId(): string {
+  try {
+    const stored = window.localStorage.getItem(GUEST_ID_STORAGE_KEY)?.trim()
+    if (stored) return stored
+    const created = createGuestId()
+    window.localStorage.setItem(GUEST_ID_STORAGE_KEY, created)
+    return created
+  } catch {
+    return createGuestId()
+  }
+}
 
 type State = {
   status: 'connecting' | 'connected' | 'reconnecting'
@@ -13,7 +31,7 @@ type State = {
   unread: Record<string, number>
 }
 
-type Action = ChatEvent | { type: 'disconnect' } | { type: 'select'; guest: Guest | null }
+type Action = Exclude<ChatEvent, { type: 'error' }> | { type: 'disconnect' } | { type: 'reset' } | { type: 'select'; guest: Guest | null }
 
 const initialState: State = {
   status: 'connecting',
@@ -28,6 +46,8 @@ function chatReducer(state: State, action: Action): State {
   switch (action.type) {
     case 'disconnect':
       return { ...state, status: 'reconnecting', online: [] }
+    case 'reset':
+      return initialState
     case 'snapshot': {
       const seen = new Set(state.messages.map(({ id }) => id))
       const unread = { ...state.unread }
@@ -56,91 +76,144 @@ function chatReducer(state: State, action: Action): State {
         unread: newDirectMessage ? { ...state.unread, [sender.id]: (state.unread[sender.id] ?? 0) + 1 } : state.unread,
       }
     }
+    case 'receipt': {
+      const ids = new Set(action.messageIds)
+      const nextRank = STATUS_RANK[action.status]
+      return {
+        ...state,
+        messages: state.messages.map((message) => {
+          if (!ids.has(message.id)) return message
+          const currentRank = STATUS_RANK[message.status ?? 'sent']
+          return nextRank > currentRank ? { ...message, status: action.status } : message
+        }),
+      }
+    }
   }
 }
 
 export function useChat() {
-  const [token] = useState(() =>
-    Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
-  )
+  const [guestId, setGuestId] = useState<string>(loadOrCreateGuestId)
   const [state, dispatch] = useReducer(chatReducer, initialState)
+  const socketRef = useRef<WebSocket | null>(null)
+  const deliveredAckedRef = useRef(new Set<string>())
+  const seenAckedRef = useRef(new Set<string>())
+
+  const sendReceipt = useCallback((action: 'markDelivered' | 'markSeen', senderId: string, messageIds: string[]) => {
+    const socket = socketRef.current
+    if (!socket || socket.readyState !== WebSocket.OPEN || messageIds.length === 0) return
+    socket.send(JSON.stringify({ action, senderId, messageIds }))
+  }, [])
 
   useEffect(() => {
+    if (!websocketUrl) return
+
     let active = true
-    let connection: AbortController
-    let retry: number
-    let watchdog: number
+    let socket: WebSocket | null = null
+    let retry: number | undefined
     let delay = 500
 
-    async function connect() {
-      connection = new AbortController()
-      const resetWatchdog = () => {
-        window.clearTimeout(watchdog)
-        watchdog = window.setTimeout(() => connection.abort(), 45_000)
+    function connect() {
+      const separator = websocketUrl.includes('?') ? '&' : '?'
+      socket = new WebSocket(`${websocketUrl}${separator}guestId=${encodeURIComponent(guestId)}`)
+      socketRef.current = socket
+
+      socket.onopen = () => {
+        if (!active || !socket) return
+        delay = 500
+        socket.send(JSON.stringify({ action: 'getSnapshot' }))
       }
 
-      try {
-        resetWatchdog()
-        const response = await fetch(`${chatApiUrl}/stream`, {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: connection.signal,
-        })
-        if (!response.ok || !response.body) throw new Error('Chat connection failed.')
-
-        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-        let buffer = ''
-        while (active) {
-          const { value, done } = await reader.read()
-          if (done || !active) break
-          resetWatchdog()
-          buffer += value
-          const lines = buffer.split('\n')
-          buffer = lines.pop() ?? ''
-          for (const line of lines) {
-            if (!line) continue
-            const event: ChatEvent = JSON.parse(line)
-            if (event.type === 'snapshot') delay = 500
-            dispatch(event)
+      socket.onmessage = (raw) => {
+        if (!active) return
+        try {
+          const event: ChatEvent = JSON.parse(String(raw.data))
+          if (event.type === 'error') return
+          if (event.type === 'snapshot') delay = 500
+          if (event.type === 'message' && event.message.sender.id !== guestId && !deliveredAckedRef.current.has(event.message.id)) {
+            deliveredAckedRef.current.add(event.message.id)
+            sendReceipt('markDelivered', event.message.sender.id, [event.message.id])
           }
+          dispatch(event)
+        } catch {
+          // Ignore malformed payloads
         }
-      } catch {
-        connection.abort()
-      } finally {
-        window.clearTimeout(watchdog)
-        if (active) {
-          dispatch({ type: 'disconnect' })
-          retry = window.setTimeout(connect, delay)
-          delay = Math.min(delay * 2, 10_000)
-        }
+      }
+
+      socket.onerror = () => {
+        socket?.close()
+      }
+
+      socket.onclose = () => {
+        if (socketRef.current === socket) socketRef.current = null
+        if (!active) return
+        dispatch({ type: 'disconnect' })
+        retry = window.setTimeout(connect, delay)
+        delay = Math.min(delay * 2, 10_000)
       }
     }
 
-    void connect()
+    connect()
     return () => {
       active = false
-      connection.abort()
       window.clearTimeout(retry)
-      window.clearTimeout(watchdog)
+      socket?.close()
+      socketRef.current = null
     }
-  }, [token])
+  }, [guestId, sendReceipt])
+
+  useEffect(() => {
+    function markVisibleMessagesSeen() {
+      if (state.status !== 'connected' || !state.guest || document.visibilityState !== 'visible') return
+
+      const bySender = new Map<string, string[]>()
+      for (const message of state.messages) {
+        if (message.sender.id === state.guest.id || seenAckedRef.current.has(message.id)) continue
+        const inActiveThread = state.selected
+          ? message.recipient !== null && message.sender.id === state.selected.id
+          : message.recipient === null
+        if (!inActiveThread) continue
+
+        seenAckedRef.current.add(message.id)
+        const list = bySender.get(message.sender.id) ?? []
+        list.push(message.id)
+        bySender.set(message.sender.id, list)
+      }
+
+      for (const [senderId, messageIds] of bySender) {
+        sendReceipt('markSeen', senderId, messageIds)
+      }
+    }
+
+    markVisibleMessagesSeen()
+    document.addEventListener('visibilitychange', markVisibleMessagesSeen)
+    window.addEventListener('focus', markVisibleMessagesSeen)
+    return () => {
+      document.removeEventListener('visibilitychange', markVisibleMessagesSeen)
+      window.removeEventListener('focus', markVisibleMessagesSeen)
+    }
+  }, [state.messages, state.selected, state.status, state.guest, sendReceipt])
 
   async function sendMessage(text: string, recipientId: string | null) {
-    let response: Response
-    try {
-      response = await fetch(`${chatApiUrl}/messages`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, recipientId }),
-      })
-    } catch {
+    const socket = socketRef.current
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
       throw new Error('Message could not be sent. Check your connection and try again.')
     }
 
-    if (!response.ok) {
-      const body = await response.json().catch(() => null)
-      throw new Error(body?.error ?? 'Message could not be sent. Try again.')
-    }
+    socket.send(JSON.stringify({ action: 'sendMessage', text, recipientId }))
   }
 
-  return { ...state, sendMessage, select: (guest: Guest | null) => dispatch({ type: 'select', guest }) }
+  function resetGuestId() {
+    const nextId = createGuestId()
+    try {
+      window.localStorage.setItem(GUEST_ID_STORAGE_KEY, nextId)
+    } catch {
+      // Ignore storage errors
+    }
+    deliveredAckedRef.current.clear()
+    seenAckedRef.current.clear()
+    dispatch({ type: 'reset' })
+    setGuestId(nextId)
+  }
+
+  return { ...state, sendMessage, resetGuestId, select: (guest: Guest | null) => dispatch({ type: 'select', guest }) }
 }

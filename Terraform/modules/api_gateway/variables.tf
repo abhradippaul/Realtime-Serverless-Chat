@@ -21,7 +21,7 @@ variable "lambda_invoke_arn" {
 variable "routes" {
   description = "WebSocket route keys to wire to the Lambda integration"
   type        = set(string)
-  default     = ["$connect", "$disconnect", "$default", "getSnapshot", "sendMessage"]
+  default     = ["$connect", "$disconnect", "$default", "getSnapshot", "getMessages", "sendMessage", "markDelivered", "markSeen"]
 }
 
 variable "tags" {

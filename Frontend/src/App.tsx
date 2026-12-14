@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { MESSAGE_LIMIT } from './chatProtocol'
-import type { Guest } from './chatProtocol'
+import type { Guest, MessageStatus } from './chatProtocol'
 import { useChat } from './useChat'
 import './App.css'
 
@@ -22,13 +22,25 @@ function Icon({ name }: { name: keyof typeof iconPaths }) {
   )
 }
 
+function ReceiptIndicator({ status = 'sent' }: { status?: MessageStatus }) {
+  const label = status === 'seen' ? 'Seen' : status === 'delivered' ? 'Delivered' : 'Sent'
+  return (
+    <span className={`message-receipt${status === 'seen' ? ' is-seen' : ''}`} title={label} aria-label={label}>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M1.5 7.5 5 11l6.5-8" />
+        {status !== 'sent' && <path d="M6.5 7.5 10 11l6.5-8" />}
+      </svg>
+    </span>
+  )
+}
+
 function Avatar({ guest }: { guest: Guest }) {
   const tone = Number.parseInt(guest.id[0], 16) % 4
   return <span aria-hidden="true" className={`avatar tone-${tone}`}>{guest.name.slice(-2)}</span>
 }
 
 function App() {
-  const { guest, status, online, messages, selected, unread, select, sendMessage } = useChat()
+  const { guest, status, online, messages, selected, unread, select, sendMessage, resetGuestId } = useChat()
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<{ thread: string; text: string } | null>(null)
@@ -139,7 +151,13 @@ function App() {
               </section>
             )}
           </div>
-          {guest && <div className="sidebar-footer"><Icon name="chat" /><span>Joined as a guest</span></div>}
+          {guest && (
+            <div className="sidebar-footer">
+              <Icon name="chat" />
+              <span>Joined as a guest</span>
+              <button className="reset-guest-button" type="button" onClick={resetGuestId}>New ID</button>
+            </div>
+          )}
         </aside>
 
         <section className="conversation" aria-labelledby="chat-heading">
@@ -176,7 +194,11 @@ function App() {
                       <article className={`message${own ? ' own' : ''}`}>
                         {!own && <Avatar guest={message.sender} />}
                         <div className="message-body">
-                          <div className="message-meta"><strong>{own ? 'You' : message.sender.name}</strong><time dateTime={message.sentAt}>{clock.format(date)}</time></div>
+                          <div className="message-meta">
+                            <strong>{own ? 'You' : message.sender.name}</strong>
+                            <time dateTime={message.sentAt}>{clock.format(date)}</time>
+                            {own && <ReceiptIndicator status={message.status} />}
+                          </div>
                           <p>{message.text}</p>
                         </div>
                       </article>
